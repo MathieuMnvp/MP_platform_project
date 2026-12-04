@@ -31,7 +31,7 @@ class ThOutputReader:
     
     @property
     def output_dir(self):
-        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "TH_output.csv")
+        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "TH_output.csv"
 
     @property
     def config_path(self) -> Path:

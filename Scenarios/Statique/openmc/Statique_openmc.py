@@ -44,9 +44,9 @@ class OpenMCInput:
 
         #Variables
         self._NN = 24 #Number of nodes
-        self._batches = 200
-        self._inactive = 50
-        self._particles = 50000
+        self._batches = 0
+        self._inactive = 0
+        self._particles = 0
         self._iteration = 0
         self._casename = "default"
 
@@ -62,7 +62,7 @@ class OpenMCInput:
     @NN.setter
     def NN(self, value):
         if value <= 0:
-            raise ValueError("NN must be > 0")
+            raise ValueError("NN doit être > 0")
         self._NN = value
 
     @property
@@ -72,7 +72,7 @@ class OpenMCInput:
     @batches.setter
     def batches(self, value):
         if value <= 0:
-            raise ValueError("batches must be > 0")
+            raise ValueError("batches doit être > 0")
         self._batches = value
 
     @property
@@ -82,7 +82,7 @@ class OpenMCInput:
     @inactive.setter
     def inactive(self, value):
         if value < 0:
-            raise ValueError("inactive must be >= 0")
+            raise ValueError("inactive doit être >= 0")
         self._inactive = value
 
     @property
@@ -92,7 +92,7 @@ class OpenMCInput:
     @particles.setter
     def particles(self, value):
         if value <= 0:
-            raise ValueError("particles must be >0")
+            raise ValueError("particles doit être >0")
         self._particles = value
 
     @property
@@ -316,35 +316,37 @@ class OpenMCInput:
         openmc.Tallies([tally]).export_to_xml(results_dir)
 
     def settings_creation(self, mesh):
- 
-        CP = self.CP 
-        AG = self.AG
-        AH = self.AH
-        results_dir = self.results_dir
-        batches = self.batches
-        inactive = self.inactive
-        particles = self.particles
-
         settings = openmc.Settings()
+
         settings.temperature = {
-        "method": "interpolation",  
-        "range": (250.0, 2500.0),   
-        "tolerance": 50.0}
+            "method": "interpolation",
+            "range": (250.0, 2500.0),
+            "tolerance": 50.0,
+        }
 
         settings.entropy_mesh = mesh
 
         src = openmc.IndependentSource()
-        src.space  = openmc.stats.Box((AG, AG, 0.0), (CP*17+AG, CP*17+AG, AH), only_fissionable=True)
-        src.angle  = openmc.stats.Isotropic()
-        openmc.FileSource("source.h5")
- 
-        self.settings = settings
-        settings._batches = batches
-        settings._inactive = inactive
-        settings._particles = particles
-        settings.summary = False
+        src.space = openmc.stats.Box(
+            (self.AG, self.AG, 0.0),
+            (
+                self.AG + self.CP * 17,
+                self.AG + self.CP * 17,
+                self.AH,
+            ),
+            only_fissionable=True,
+        )
+        src.angle = openmc.stats.Isotropic()
+
+        settings.source = src
+
+        settings.batches = self.batches
+        settings.inactive = self.inactive
+        settings.particles = self.particles
         settings.seed = 1000000007
-        settings.export_to_xml(results_dir)
+
+        self.settings = settings
+        settings.export_to_xml(self.results_dir)
 
     def geometry_plot(self):
 

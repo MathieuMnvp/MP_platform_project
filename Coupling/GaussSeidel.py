@@ -5,9 +5,7 @@ import shutil
 import math
 import logging
 
-import numpy as np
 import pandas as pd
-from scipy import stats
 
 from Neutronics.NeInputGenerator import NeInputGenerator
 from Neutronics.NeOutputReader import NeOutputReader

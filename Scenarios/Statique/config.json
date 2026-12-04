@@ -9,7 +9,7 @@
   "neutronics": "openmc",
   "thermohydraulics": "openfoam",
   "openmc": {
-    "particules": null,
+    "particules": 100000,
     "batches": 200,
     "inactive": 50
   },

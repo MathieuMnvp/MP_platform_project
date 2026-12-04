@@ -1,81 +1,58 @@
+from __future__ import annotations
+
 import os
-import sys
 import subprocess
-import numpy as np
-import pandas as pd
-import vtk
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
 import time
-import matplotlib.pyplot as plt
 import re
 import xml.etree.ElementTree as ET
 
+import numpy as np
+import pandas as pd
+import vtk
+import matplotlib.pyplot as plt
+
 __all__ = ["OpenFOAMOutputReader"]
 
+logger = logging.getLogger(__name__)
+
+@dataclass
 class OpenFOAMOutputReader:
-
-    def __init__(self):
-
-        self.mc_samples_per_voxel = 5000
-        self.seed = 42
-
-        #Variables
-        self._scenario = "scenario"
-        self._iteration = 0
-        self._casename = "default"
-
-    @property
-    def scenario(self):
-        return self._scenario
-
-    @scenario.setter
-    def scenario(self, value):
-        self._scenario = value 
-
-    @property
-    def iteration(self):
-        return self._iteration
-
-    @iteration.setter
-    def iteration(self, value):
-        self._iteration = value
-
-    @property
-    def casename(self):
-        return self._casename
-
-    @casename.setter
-    def casename(self, value):
-        self._casename = value
+    mc_samples_per_voxel: int = 5000
+    seed: int = 42
+    scenario: str = "scenario"
+    iteration: int = 0
+    casename: str = "default"
 
     @property
     def results_dir(self):
-        return os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration), "Thermohydraulics")
+        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "Thermohydraulics"
     
     @property
     def output_dir(self):
-        return os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration), "TH_output.csv")
+        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "TH_output.csv"
     
-
     def main(self):
-        # TODO: Ajouter les meshs rectilignes (pour le multi-assemblages)
         start=time.time()
-
-        print("Lecture des résultats TH en cours...")
+        # TODO: Ajouter les meshs rectilignes (pour le multi-assemblages)
+        logger.info("Lecture des résultats TH en cours...")
 
         results_dir = self.results_dir
         output_dir = self.output_dir
 
-        settings_dir = os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration), "Neutronics")
+        settings_dir = Path.cwd() / "Results" / self.casename / str(self.iteration) / "Neutronics"
 
-        nx, ny, nz, xmin, xmax, ymin, ymax, zmin, zmax = self.extract_dim(settings_dir)
+        nx, ny, nz, xmin, xmax, ymin, ymax, zmin, zmax = self._extract_dim(settings_dir)
 
         bounds = (xmin, xmax, ymin, ymax, zmin, zmax)
 
-        self.export_openfoam_to_vtk(results_dir)
-        vtu_path = self.find_latest_vtu(results_dir)
-        ug = self.read_unstructured_grid(vtu_path)
+        self._export_openfoam_to_vtk(results_dir)
+        vtu_path = self._find_latest_vtu(results_dir)
+        ug = self._read_unstructured_grid(vtu_path)
         
-        ix, iy, iz, Tavg, Ravg, extras = self.monte_carlo_voxel_average(
+        ix, iy, iz, Tavg, Ravg, extras = self._monte_carlo_voxel_average(
             ug, bounds, nx, ny, nz,
             self.mc_samples_per_voxel, self.seed) 
         
@@ -85,13 +62,13 @@ class OpenFOAMOutputReader:
         
         df = pd.DataFrame(data)
         df.to_csv(output_dir, index=False, float_format="%.8f")
-        self.output_plot(nz, output_dir)
-        print(f"Écriture de {output_dir} finie.")
+        self._output_plot(nz, output_dir)
 
         end=time.time()
-        print(f"Lecture des résultats TH en {round(end-start, 0)}s")
+        logger.info(f"Écriture de {output_dir} finie.")
+        logger.info(f"Lecture des résultats TH en {round(end-start, 0)}s")
 
-    def extract_dim(self, settings_dir):
+    def _extract_dim(self, settings_dir):
         
         tree = ET.parse(os.path.join(settings_dir, 'settings.xml'))
         root = tree.getroot()
@@ -120,11 +97,11 @@ class OpenFOAMOutputReader:
 
         return ix, iy, iz, xmin, xmax, ymin, ymax, zmin, zmax
 
-    def export_openfoam_to_vtk(self, results_dir):
+    def _export_openfoam_to_vtk(self, results_dir):
         subprocess.run(["postProcess", "-func", "writeCellCentres", "-latestTime"], cwd=results_dir)
         subprocess.run(["foamToVTK", "-latestTime"], cwd=results_dir)
 
-    def find_latest_vtu(self, results_dir):
+    def _find_latest_vtu(self, results_dir):
         time_dirs = [
         d for d in os.listdir(results_dir)
         if os.path.isdir(os.path.join(results_dir, d))
@@ -135,14 +112,14 @@ class OpenFOAMOutputReader:
         vtu_file = os.path.join(results_dir, "VTK", f"Thermohydraulics_{str(last_timestep_dir)}", "internal.vtu")
         return vtu_file
 
-    def read_unstructured_grid(self, vtu_path: str):
+    def _read_unstructured_grid(self, vtu_path: str):
         r = vtk.vtkXMLUnstructuredGridReader()
         r.SetFileName(vtu_path)
         r.Update()
         ug = r.GetOutput()
         return ug
 
-    def output_plot(self, NN, output_dir):
+    def _output_plot(self, NN, output_dir):
         water_data = {}
         datas = pd.read_csv(output_dir, usecols=["ix", "iy", "iz", "T", "rho", "valid"])
 
@@ -168,32 +145,32 @@ class OpenFOAMOutputReader:
         plt.title("Temperature for the node")
         plt.grid(True)
         plt.savefig(os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration),"Z water temperature plot"), dpi=300, bbox_inches="tight")
-        print("Water temperature plot created")
+        logger.info("Water temperature plot created")
     
     # Méthode Monte-Carlo 
 
-    def build_image_grid(self, bounds, nx, ny, nz):
+    def _build_image_grid(self, bounds, nx, ny, nz):
         xmin, xmax, ymin, ymax, zmin, zmax = bounds
         sx = (xmax - xmin) / nx
         sy = (ymax - ymin) / ny
         sz = (zmax - zmin) / nz
         return (xmin, ymin, zmin), (sx, sy, sz)
 
-    def voxel_bounds(self, origin, spacing, i, j, k): 
+    def _voxel_bounds(self, origin, spacing, i, j, k): 
         ox, oy, oz = origin
         sx, sy, sz = spacing
         return (ox + (i-1)*sx, ox + i*sx,
                 oy + (j-1)*sy, oy + j*sy,
                 oz + (k-1)*sz, oz + k*sz)
 
-    def random_points(self, x0, x1, y0, y1, z0, z1, n):
+    def _random_points(self, x0, x1, y0, y1, z0, z1, n):
         r = np.random.rand(n, 3)
         r[:,0] = x0 + (x1 - x0)*r[:,0]
         r[:,1] = y0 + (y1 - y0)*r[:,1]
         r[:,2] = z0 + (z1 - z0)*r[:,2]
         return r
 
-    def extract_cell_scalar_getter(self, ugrid, name):
+    def _extract_cell_scalar_getter(self, ugrid, name):
         arr = ugrid.GetCellData().GetArray(name)
         if arr is None:
             raise RuntimeError(f"Champ CellData {name} introuvable dans le VTU.")
@@ -201,11 +178,11 @@ class OpenFOAMOutputReader:
             return arr.GetTuple1(cid)
         return get_val
 
-    def monte_carlo_voxel_average(self, ugrid, bounds, nx, ny, nz,
+    def _monte_carlo_voxel_average(self, ugrid, bounds, nx, ny, nz,
                                 samples_per_voxel, seed): 
         np.random.seed(seed) 
 
-        origin, spacing = self.build_image_grid(bounds, nx, ny, nz)
+        origin, spacing = self._build_image_grid(bounds, nx, ny, nz)
 
         ncell = nx * ny * nz
         IX = np.empty(ncell, dtype=np.int64)
@@ -215,8 +192,8 @@ class OpenFOAMOutputReader:
         Rm = np.full(ncell, np.nan)
         valid = np.zeros(ncell, dtype=np.int32)
 
-        get_T = self.extract_cell_scalar_getter(ugrid, "T")
-        get_R = self.extract_cell_scalar_getter(ugrid, "rho_post")
+        get_T = self._extract_cell_scalar_getter(ugrid, "T")
+        get_R = self._extract_cell_scalar_getter(ugrid, "rho_post")
 
         locator = vtk.vtkStaticCellLocator()
         locator.SetDataSet(ugrid)
@@ -231,8 +208,8 @@ class OpenFOAMOutputReader:
                     iz = k
                     IX[idx], IY[idx], IZ[idx] = ix, iy, iz
 
-                    x0,x1,y0,y1,z0,z1 = self.voxel_bounds(origin, spacing, i, j, k)
-                    pts = self.random_points(x0, x1, y0, y1, z0, z1, samples_per_voxel)
+                    x0,x1,y0,y1,z0,z1 = self._voxel_bounds(origin, spacing, i, j, k)
+                    pts = self._random_points(x0, x1, y0, y1, z0, z1, samples_per_voxel)
 
                     rsum = 0.0
                     tsum = 0.0
@@ -253,12 +230,4 @@ class OpenFOAMOutputReader:
 
         extras = {"valid": valid}
         return IX, IY, IZ, Tm, Rm, extras
-
-
-if __name__ == "__main__":
-    try:
-        OpenFOAMOutputReader().main()
-    except Exception as e:
-        print(f"[ERROR] {e}", file=sys.stderr)
-        sys.exit(1)
 

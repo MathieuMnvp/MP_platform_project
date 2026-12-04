@@ -1,7 +1,7 @@
 {
-  "casename": "Kolmogorov-Smirnov",
+  "casename": "Débug",
   "scenario": "Statique",
-  "iteration": 17,
+  "iteration": 1,
   "time_step": null,
   "physics": "neutronics",
   "neutronics": "openmc",
@@ -14,10 +14,10 @@
     "timestep": null
   },
   "resources": {
-    "timestamp": "2026-11-18T15:52:45",
+    "timestamp": "2026-11-23T22:46:29",
     "system": {
-      "cpu_percent": 81.9,
-      "ram_used": 2.8
+      "cpu_percent": 100.0,
+      "ram_used": 2.3
     }
   }
 }

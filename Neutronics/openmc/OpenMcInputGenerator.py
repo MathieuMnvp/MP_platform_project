@@ -10,18 +10,20 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import openmc
+from Utils.json_utils import json_reader
 
 __all__ = ["OpenMcInputGenerator"]
 
 logger = logging.getLogger(__name__)
 
 SCENARIO_CLASS_NAME = "OpenMCInput"
+CONFIG_FILENAME = "config.json"
 REQUIRED_XML = ("settings.xml", "geometry.xml", "materials.xml")
-OPENMC_LOG_FILENAME = "openmc.log"
 
 @dataclass
 class OpenMcInputGenerator:
     processors: int = 0
+    particules: int = 0
     iteration: int = 0
     batches: int = 0
     inactive: int = 0
@@ -41,11 +43,10 @@ class OpenMcInputGenerator:
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "Neutronics"
 
     @property
-    def n_threads(self) -> int:
-        return self.processors if self.processors > 0 else (os.cpu_count() or 1)
+    def config_path(self) -> Path:
+        return self.scenario_dir / CONFIG_FILENAME
 
     def main(self) -> None:
-        logger.info("Lancement du calcul OpenMC (itération %d)", self.iteration)
         self._reset_ids()
         self._generate_inputs()
         self._run_simulation()
@@ -84,6 +85,7 @@ class OpenMcInputGenerator:
         model.inactive = self.inactive
         model.iteration = self.iteration
         model.casename = self.casename
+        model.particules = self.particules
         model.main()
 
         missing = [f for f in REQUIRED_XML if not (self.results_dir / f).is_file()]
@@ -94,11 +96,13 @@ class OpenMcInputGenerator:
             )
 
     def _run_simulation(self) -> None:
-        logger.info("OpenMC : %d threads (itération %d)", self.n_threads, self.iteration)
+        processors = self._load_config()["processors"]
+        
+        logger.info("OpenMC : %d threads (itération %d)", processors, self.iteration)
 
         start = time.perf_counter()
         with subprocess.Popen(
-            ["openmc", "--threads", str(self.n_threads)],
+            ["openmc", "--threads", str(processors)],
             cwd=self.results_dir,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,   # stderr fusionné dans stdout
@@ -114,3 +118,8 @@ class OpenMcInputGenerator:
 
         elapsed = time.perf_counter() - start
         logger.info("Calcul OpenMC terminé en %.0f s (itération %d)", elapsed, self.iteration)
+
+    def _load_config(self) -> dict[str, Any]:
+        if not self.config_path.is_file():
+            raise FileNotFoundError(f"Config introuvable : {self.config_path}")
+        return json_reader(str(self.config_path))

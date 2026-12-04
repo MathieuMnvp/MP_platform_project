@@ -1,20 +1,23 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
-import numpy as np
 import os
+import logging
 import time
 import sys
-import pandas as pd
-import matplotlib.pyplot as plt
-
-import openmc
-
-from IPython.display import Image
 from Utils.json_utils import json_reader
 import xml.etree.ElementTree as ET
+from IPython.display import Image
 
-__all__ = ["OpenMcOutputReader"]
+import pandas as pd
+import matplotlib.pyplot as plt
+import numpy as np
+import openmc
+
+__all__ = ["OpenMCOutputReader"]
+
+logger = logging.getLogger(__name__)
 
 @dataclass
 class OpenMcOutputReader:
@@ -25,21 +28,21 @@ class OpenMcOutputReader:
 
     @property
     def output_dir(self):
-        return os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration), "NE_output.csv")
+        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "NE_output.csv"
     
     @property
     def results_dir(self):
-        return os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration), "Neutronics")
+        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "Neutronics"
     
     @property
     def scenario_dir(self):
-        return os.path.join(os.getcwd(), "Scenarios", self.scenario) 
+        return Path.cwd() / "Scenarios" / self.scenario 
 
     def main(self) -> None:
     
         start=time.time()
 
-        print("Lecture des données NE en cours...")
+        logger.info("Lecture des données NE en cours...")
 
         output_dir = self.output_dir
         results_dir = self.results_dir
@@ -61,10 +64,10 @@ class OpenMcOutputReader:
         df = pd.DataFrame(data)
         os.makedirs(os.path.dirname(output_dir), exist_ok=True)
         df.to_csv(output_dir, index=False, float_format="%.8f")
-        print(f"Écriture de {output_dir} finie.")
+        logger.info(f"Écriture de {output_dir} finie.")
 
         end=time.time()
-        print(f"Lecture des résultats NE en {round(end-start, 0)}s")
+        logger.info(f"Lecture des résultats NE en {round(end-start, 0)}s")
 
     def extract_keff(self, results_dir, iteration):
 
@@ -128,7 +131,7 @@ class OpenMcOutputReader:
         return tally_power, tally_id, tally_std_dev
     
     def output_file_creation(self, tally_id, tally_power, tally_std_dev, P_target):
-        print("Fichier de sortie CSV en écriture...")
+        logger.info("Fichier de sortie CSV en écriture...")
 
         P_tot = tally_power.sum()
         scaling_factor = P_target / P_tot
@@ -146,7 +149,7 @@ class OpenMcOutputReader:
 
     def output_plot(self, tally_id, tally_power, P_target, nz):
 
-        print("Mesh power plot creation...")
+        logger.info("Création d'un graphique de la puissance maillée")
         P_tot = tally_power.sum()
         P_cells = np.round(P_target * tally_power / P_tot, 5)
 
@@ -169,11 +172,4 @@ class OpenMcOutputReader:
         plt.title("Power in a node")
         plt.grid(True)
         plt.savefig(os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration),"Z mesh power plot"), dpi=300, bbox_inches="tight")
-        print("Mesh power plot created")
-
-if __name__ == "__main__":
-    try:
-        OpenMcOutputReader().main()
-    except Exception as e:
-        print(f"[ERROR] {e}", file=sys.stderr)
-        sys.exit(1)
+        logger.info("Graphique de la puissance maillée créé")
