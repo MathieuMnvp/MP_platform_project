@@ -25,6 +25,7 @@ CONVERGENCE_FILENAME = "convergence.csv"
 
 @dataclass
 class GaussSeidel:
+    """Exécute le couplage neutronics–thermohydraulique par itérations Gauss-Seidel."""
     casename: str = "default"
     scenario: str = "default"
     thermo_code: str = "default"
@@ -40,6 +41,7 @@ class GaussSeidel:
     JSserv: JSON_server = field(default_factory=JSON_server)
     
     def __post_init__(self) -> None:
+        """Valide les bornes d'itération initiales de l'instance."""
         if self.last_iteration <= 0:
             raise ValueError("last_iteration doit être > 0")
         if self.start_iteration <= 0:
@@ -52,18 +54,22 @@ class GaussSeidel:
 
     @property
     def scenario_dir(self) -> Path:
+        """Répertoire du scénario courant."""
         return Path.cwd() / "Scenarios" / self.scenario
     
     @property
     def results_dir(self) -> Path:
+        """Répertoire des résultats du cas courant."""
         return Path.cwd() / "Results" / self.casename
 
     @property
     def config_path(self) -> Path:
+        """Chemin du fichier de configuration du scénario."""
         return self.scenario_dir / CONFIG_FILENAME
 
     @property
     def convergence_path(self) -> Path:
+        """Chemin du fichier récapitulant la convergence."""
         return self.results_dir / CONVERGENCE_FILENAME
 
     # ------------------------------------------------------------------
@@ -71,6 +77,11 @@ class GaussSeidel:
     # ----------------------------------------------------------------
 
     def main(self, restart: bool = False) -> None:
+        """Lance le calcul, ou le reprend si ``restart`` est vrai.
+
+        Args:
+            restart: Reprendre un cas existant plutôt que démarrer un nouveau.
+        """
         self._apply_config()
 
         first_iteration=self.start_iteration
@@ -105,6 +116,11 @@ class GaussSeidel:
     # ------------------------------------------------------------------            
 
     def _run_iteration(self, iteration: int) -> None:
+        """Exécute une itération complète en gardant le serveur JSON actif.
+
+        Args:
+            iteration: Numéro de l'itération à calculer.
+        """
         logger.info("--- Itération %d ---", iteration)
         self.JSserv.start()
         try:
@@ -115,19 +131,35 @@ class GaussSeidel:
             self.JSserv.stop()
 
     def _run_neutronics(self, iteration: int) -> None:
+        """Exécute les modules d'entrée et de sortie neutroniques.
+
+        Args:
+            iteration: Numéro de l'itération courante.
+        """
         self.JSserv.json_server("physics", "neutronics")
         for module in (self.ne_input, self.ne_output):
             self._configure(module, iteration, neutro_code=self.neutro_code)
             module.main()
 
     def _run_thermohydraulics(self, iteration: int) -> None:
+        """Exécute les modules d'entrée et de sortie thermohydrauliques.
+
+        Args:
+            iteration: Numéro de l'itération courante.
+        """
         self.JSserv.json_server("physics", "thermohydraulics")
         for module in (self.th_input, self.th_output):
             self._configure(module, iteration, thermo_code=self.thermo_code)
             module.main()
 
     def _configure(self, module, iteration: int, **extra) -> None:
-        """Propage l'état du couplage vers un sous-module."""
+        """Propage l'état courant du couplage à un sous-module.
+
+        Args:
+            module: Sous-module dont les attributs doivent être configurés.
+            iteration: Numéro de l'itération courante.
+            **extra: Attributs supplémentaires à affecter au sous-module.
+        """
         module.casename = self.casename
         module.scenario = self.scenario
         module.iteration = iteration
@@ -139,6 +171,7 @@ class GaussSeidel:
     # ------------------------------------------------------------------
         
     def _apply_config(self) -> None:
+        """Charge la configuration et actualise les codes et bornes d'itération."""
         config = self._load_config()
         self.neutro_code = config["neutronics"]
         self.thermo_code = config["thermohydraulics"]
@@ -152,11 +185,17 @@ class GaussSeidel:
         self.JSserv.json_server("thermohydraulics", self.thermo_code)
 
     def _load_config(self) -> dict:
+        """Lit et retourne la configuration JSON du scénario.
+
+        Raises:
+            FileNotFoundError: Si le fichier de configuration est absent.
+        """
         if not self.config_path.is_file():
             raise FileNotFoundError(f"Config introuvable : {self.config_path}")
         return json_reader(str(self.config_path))
 
     def _validate_iterations(self) -> None:
+        """Vérifie que les bornes d'itération forment un intervalle valide."""
         if self.start_iteration <= 0:
             raise ValueError("start_iteration doit être > 0")
         if self.last_iteration <= 0:
@@ -171,6 +210,14 @@ class GaussSeidel:
     # ------------------------------------------------------------------
 
     def _has_converged(self, iteration: int) -> bool:
+        """Retourne vrai si les critères de convergence sont tous satisfaits.
+
+        Args:
+            iteration: Itération à comparer à la précédente.
+
+        Returns:
+            Vrai si les trois critères de convergence sont satisfaits.
+        """
         if not self.convergence_path.is_file():
             logger.debug("Pas encore de fichier de convergence")
             return False
@@ -185,6 +232,14 @@ class GaussSeidel:
         return keff_converged and spatial_power_converged and spatial_temp_converged      
 
     def _check_keff_convergence(self, iteration:int) -> bool:
+        """Compare les ``keff`` consécutifs à leur incertitude combinée.
+
+        Args:
+            iteration: Itération dont le ``keff`` est évalué.
+
+        Returns:
+            Vrai si le résidu respecte le seuil configuré.
+        """
         data = pd.read_csv(self.convergence_path)
 
         config = self._load_config()
@@ -211,6 +266,14 @@ class GaussSeidel:
         return residual <= CONVERGENCE_THRESHOLD * MARGIN_FACTOR
 
     def _check_power_spatial_convergence(self, iteration:int) -> bool:
+        """Évalue les écarts normalisés de puissance entre deux itérations.
+
+        Args:
+            iteration: Itération dont les puissances sont comparées.
+
+        Returns:
+            Vrai si le score z maximal ne dépasse pas 2.
+        """
         new_power = pd.read_csv(self.results_dir / str(iteration) / "NE_nodes_power.csv")
         old_power = pd.read_csv(self.results_dir / str(iteration-1) / "NE_nodes_power.csv")
 
@@ -229,6 +292,14 @@ class GaussSeidel:
         return max_z_score <= 2
 
     def _check_temp_spatial_convergence(self, iteration:int) -> bool:
+        """Compare les champs de température des deux dernières itérations.
+
+        Args:
+            iteration: Itération dont les températures sont comparées.
+
+        Returns:
+            Vrai si l'écart relatif L2 ne dépasse pas 1 %.
+        """
         new_temp_df = pd.read_csv(self.results_dir / str(iteration) / "TH_output.csv")
         old_temp_df = pd.read_csv(self.results_dir / str(iteration-1) / "TH_output.csv")
         temp_new = new_temp_df["T"].to_numpy() 
@@ -242,6 +313,11 @@ class GaussSeidel:
         return temp_relative_L2 <= 0.01
 
     def _record_temp_L2_norm(self, temp_relative_L2: float) -> None:
+        """Enregistre l'écart relatif L2 de température dans le CSV de convergence.
+
+        Args:
+            temp_relative_L2: Écart relatif à consigner.
+        """
         data = pd.read_csv(self.convergence_path)
         if "temp_relative_L2" not in data.columns:
             data["temp_relative_L2"] = pd.NA
@@ -249,6 +325,11 @@ class GaussSeidel:
         data.to_csv(self.convergence_path, index=False, float_format="%.6f")
 
     def _record_power_L2_norm(self, max_z_score: float) -> None:
+        """Enregistre le score z maximal des puissances dans le CSV de convergence.
+
+        Args:
+            max_z_score: Score maximal à consigner.
+        """
         data = pd.read_csv(self.convergence_path)
         if "max_z_score" not in data.columns:
             data["max_z_score"] = pd.NA
@@ -256,6 +337,12 @@ class GaussSeidel:
         data.to_csv(self.convergence_path, index=False, float_format="%.6f")
 
     def _record_residual(self, data: pd.DataFrame, residual: float) -> None:
+        """Enregistre le résidu ``keff`` dans les données de convergence.
+
+        Args:
+            data: Tableau de convergence à mettre à jour et sauvegarder.
+            residual: Résidu à consigner.
+        """
         if "keff_residual" not in data.columns:
             data["keff_residual"] = pd.NA
         data.loc[data.index[-1], "keff_residual"] = residual
@@ -266,6 +353,14 @@ class GaussSeidel:
     # ------------------------------------------------------------------
 
     def _resume(self) -> int:
+        """Répare au besoin la dernière itération puis retourne la suivante.
+
+        Returns:
+            Numéro de la prochaine itération à exécuter.
+
+        Raises:
+            FileNotFoundError: Si aucun résultat ne permet de reprendre le cas.
+        """
         latest = self._latest_completed_iteration()
         if latest is None:
             raise FileNotFoundError(
@@ -293,6 +388,7 @@ class GaussSeidel:
         return latest + 1
 
     def _is_case_already_converged(self) -> bool:
+        """Indique si le fichier de convergence marque le cas comme terminé."""
         convergence = pd.read_csv(self.convergence_path)
 
         if convergence.empty:
@@ -306,6 +402,7 @@ class GaussSeidel:
         return False
 
     def _latest_completed_iteration(self) -> int | None:
+        """Retourne le plus grand numéro de répertoire d'itération disponible."""
         if not self.results_dir.is_dir():
             return None
         iterations = [

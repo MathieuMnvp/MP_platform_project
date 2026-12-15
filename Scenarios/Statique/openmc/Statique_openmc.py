@@ -7,8 +7,10 @@ import pandas as pd
 __all__ = ["OpenMCInput"]
 
 class OpenMCInput:
+    """Construit les entrées OpenMC du scénario statique et intègre les données TH."""
 
     def __init__(self):
+        """Initialise les paramètres, matériaux et dimensions du modèle OpenMC statique."""
 
         #ID
         self.fuel_material_id=1
@@ -57,70 +59,85 @@ class OpenMCInput:
 
     @property
     def NN(self):
+        """Retourne le nombre de niveaux axiaux du maillage."""
         return self._NN
 
     @NN.setter
     def NN(self, value):
+        """Définit le nombre de niveaux axiaux, qui doit être strictement positif."""
         if value <= 0:
             raise ValueError("NN doit être > 0")
         self._NN = value
 
     @property
     def batches(self):
+        """Retourne le nombre total de lots du calcul neutronique."""
         return self._batches
 
     @batches.setter
     def batches(self, value):
+        """Définit le nombre de lots, qui doit être strictement positif."""
         if value <= 0:
             raise ValueError("batches doit être > 0")
         self._batches = value
 
     @property
     def inactive(self):
+        """Retourne le nombre de lots inactifs du calcul."""
         return self._inactive
 
     @inactive.setter
     def inactive(self, value):
+        """Définit le nombre de lots inactifs, qui ne peut pas être négatif."""
         if value < 0:
             raise ValueError("inactive doit être >= 0")
         self._inactive = value
 
     @property
     def particles(self):
+        """Retourne le nombre de particules simulées par lot."""
         return self._particles
 
     @particles.setter
     def particles(self, value):
+        """Définit le nombre de particules, qui doit être strictement positif."""
         if value <= 0:
             raise ValueError("particles doit être >0")
         self._particles = value
 
     @property
     def iteration(self):
+        """Retourne l'indice d'itération courant du calcul couplé."""
         return self._iteration
 
     @iteration.setter
     def iteration(self, value):
+        """Définit l'indice d'itération utilisé pour les entrées et sorties."""
         self._iteration = value
 
     @property
     def casename(self):
+        """Retourne le nom du cas de calcul courant."""
         return self._casename
 
     @casename.setter
     def casename(self, value):
+        """Définit le nom de cas utilisé pour organiser les résultats."""
         self._casename = value
 
     @property
     def results_dir(self):
+        """Retourne le répertoire des fichiers OpenMC du cas et de l'itération."""
         return os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration), "Neutronics")
 
     @property
     def output_dir(self):
+        """Retourne le CSV TH de l'itération précédente à lire par OpenMC."""
         return os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration-1), "TH_output.csv")
 
 
     def main(self):
+        """Construit les entrées OpenMC du cas, configure les tallies et trace la géométrie."""
         results_dir = self.results_dir
         output_dir = self.output_dir
         iteration = self.iteration
@@ -139,6 +156,7 @@ class OpenMCInput:
         openmc.reset_auto_ids() 
 
     def TH_extract_data(self, output_dir):
+        """Lit le CSV thermohydraulique et indexe les propriétés par voxel `(x, y, z)`."""
 
         water_data = {}
         datas = pd.read_csv(output_dir, usecols=["ix", "iy", "iz", "T", "rho", "valid"])
@@ -150,6 +168,7 @@ class OpenMCInput:
         return water_data
 
     def geometry_creation(self, water_data):
+        """Crée les matériaux et cellules de la géométrie, et renvoie les cellules de combustible pour les tallies."""
 
         results_dir = self.results_dir
 
@@ -296,6 +315,7 @@ class OpenMCInput:
         return tally_cells
 
     def mesh_creation(self):
+        """Construit le maillage régulier spatial utilisé pour l'entropie et les tallies."""
 
         mesh = openmc.RegularMesh()
         mesh.dimension  = [34, 34, self.NN]
@@ -305,6 +325,7 @@ class OpenMCInput:
         return mesh
 
     def tallies_creation(self, iteration, mesh):
+        """Configure et exporte le tally de production de chaleur sur le maillage."""
 
         results_dir = self.results_dir
 
@@ -316,6 +337,7 @@ class OpenMCInput:
         openmc.Tallies([tally]).export_to_xml(results_dir)
 
     def settings_creation(self, mesh):
+        """Configure les paramètres de simulation, la source et les lots, puis exporte settings.xml."""
         settings = openmc.Settings()
 
         settings.temperature = {
@@ -349,6 +371,7 @@ class OpenMCInput:
         settings.export_to_xml(self.results_dir)
 
     def geometry_plot(self):
+        """Génère une vue XY de la géométrie et convertit l'image PPM en PNG si disponible."""
 
         AP = self.AP
         results_dir = self.results_dir

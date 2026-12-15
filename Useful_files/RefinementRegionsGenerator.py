@@ -1,3 +1,9 @@
+"""Génère les régions de raffinement associées à une grille de tiges.
+
+Effets de bord : crée ou tronque
+`buoyantSimple_PWR/system/refinementRegionsDict` et y écrit les régions.
+"""
+
 import numpy as np
 
 n = 17

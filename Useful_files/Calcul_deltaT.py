@@ -1,3 +1,9 @@
+"""Calcule les températures moyennes par niveau z depuis `TH_output.csv`.
+
+Lit le fichier d'entrée dans le répertoire courant, calcule une moyenne pour
+chaque niveau de 1 à 24 (NaN si aucun échantillon), puis affiche la liste.
+"""
+
 import numpy as np
 import pandas as pd
 from pathlib import Path

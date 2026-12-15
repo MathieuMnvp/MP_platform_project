@@ -1,3 +1,9 @@
+"""Génère les définitions de cylindres correspondant à une grille de tiges.
+
+Effets de bord : crée ou tronque `buoyantSimple_PWR/system/searchableCylinder`
+et y écrit les cylindres définis par les paramètres ci-dessous.
+"""
+
 import numpy as np
 
 n = 17

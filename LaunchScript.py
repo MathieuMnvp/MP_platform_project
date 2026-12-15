@@ -8,6 +8,10 @@ from Utils.Tee import Tee
 
 
 def main():
+    """Analyse les arguments, initialise les journaux et lance la simulation.
+
+    L'exécution peut reprendre un cas existant avec l'option ``--restart``.
+    """
     parser = argparse.ArgumentParser(description="Lance une simulation couplée.")
     parser.add_argument("casename", help="Nom du cas de simulation")
     parser.add_argument("scenario", help="Nom du scénario")
