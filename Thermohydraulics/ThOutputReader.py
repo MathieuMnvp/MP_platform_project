@@ -14,6 +14,12 @@ CONFIG_FILENAME = "config.json"
 
 @dataclass
 class ThOutputReader:
+    """Configure et coordonne la lecture des résultats thermohydrauliques.
+
+    Les paramètres identifient l'itération, le cas, le scénario et le code
+    utilisé ; ``opemfoam_output`` délègue l'extraction propre à OpenFOAM.
+    """
+
     iteration: int = 0
     casename: str = "default"
     scenario: str = "default"
@@ -23,21 +29,30 @@ class ThOutputReader:
 
     @property
     def scenario_dir(self) -> Path:
+        """Répertoire du scénario, calculé depuis le répertoire courant."""
         return Path.cwd() / "Scenarios" / self.scenario
 
     @property
     def results_dir(self):
+        """Répertoire de travail des résultats de l'itération courante."""
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "Thermohydraulics"
     
     @property
     def output_dir(self):
+        """Chemin du fichier CSV de sorties thermohydrauliques agrégées."""
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "TH_output.csv"
 
     @property
     def config_path(self) -> Path:
+        """Chemin du fichier de configuration du scénario."""
         return self.scenario_dir / CONFIG_FILENAME
 
     def main(self) -> None:
+        """Sélectionne et lance le lecteur associé au code configuré.
+
+        Lève ``ValueError`` si le code thermohydraulique n'est pas pris en
+        charge ; la lecture peut produire ou mettre à jour les fichiers résultats.
+        """
         readers = {
             "openfoam": self._read_openfoam,
         }
@@ -54,6 +69,11 @@ class ThOutputReader:
         read()
 
     def _read_openfoam(self) -> None:
+            """Configure le lecteur OpenFOAM et lui délègue l'extraction des sorties.
+
+            Transmet le scénario, le cas et l'itération ; le lecteur peut créer
+            ou mettre à jour les fichiers contenant les résultats extraits.
+            """
             self.opemfoam_output.scenario = self.scenario
             self.opemfoam_output.casename = self.casename
             self.opemfoam_output.iteration = self.iteration

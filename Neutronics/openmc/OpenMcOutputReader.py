@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class OpenMcOutputReader:
+    """Extrait les résultats OpenMC et les exporte sous forme de données exploitables."""
     batches: int = 300
     iteration: int = 0
     scenario: str = "default"
@@ -28,21 +29,29 @@ class OpenMcOutputReader:
 
     @property
     def output_dir(self):
+        """Chemin du CSV des puissances par cellule neutronique pour l'itération."""
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "NE_output.csv"
 
     @property
     def power_nodes_dir(self):
+        """Chemin du CSV des puissances et incertitudes agrégées par niveau axial."""
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "NE_nodes_power.csv"
     
     @property
     def results_dir(self):
+        """Répertoire contenant les fichiers de résultat OpenMC de l'itération."""
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "Neutronics"
     
     @property
     def scenario_dir(self):
+        """Répertoire de configuration du scénario courant."""
         return Path.cwd() / "Scenarios" / self.scenario 
 
     def main(self) -> None:
+        """Extrait les résultats OpenMC et écrit les CSV de puissance et le graphique.
+
+        Met également à jour `Results/<cas>/convergence.csv` avec le keff.
+        """
     
         start=time.time()
 
@@ -81,7 +90,15 @@ class OpenMcOutputReader:
         logger.info(f"Lecture des résultats NE en {round(end-start, 0)}s")
 
     def extract_keff(self, results_dir, iteration):
+        """Lit le keff du statepoint et ajoute ses valeurs au CSV de convergence.
 
+        Args:
+            results_dir: Répertoire contenant le statepoint OpenMC.
+            iteration: Indice d'itération écrit dans le CSV.
+
+        Effet de bord:
+            Crée ou met à jour `Results/<cas>/convergence.csv`.
+        """
         n = self.batches
 
         with openmc.StatePoint(os.path.join(results_dir, f"statepoint.{n}.h5"), autolink=False) as sp: 
@@ -107,7 +124,14 @@ class OpenMcOutputReader:
         df_final.to_csv(keff_path, index=False, float_format="%.6f")
 
     def extract_dim(self, results_dir):
-        
+        """Lit les dimensions du maillage depuis `settings.xml`.
+
+        Args:
+            results_dir: Répertoire contenant le fichier XML OpenMC.
+
+        Returns:
+            Tuple `(nx, ny, nz)` des nombres de cellules selon chaque axe.
+        """
         tree = ET.parse(os.path.join(results_dir, 'settings.xml'))
         root = tree.getroot()
 
@@ -122,7 +146,11 @@ class OpenMcOutputReader:
         return nx, ny, nz
     
     def extract_power(self, scenario_dir):
-        
+        """Retourne la puissance cible (`power`) lue dans le `config.json` du scénario.
+
+        Args:
+            scenario_dir: Répertoire où se trouve le fichier de configuration.
+        """
         config_file = os.path.join(scenario_dir, "config.json")
         data = json_reader(config_file)
         P_target = data["power"]
@@ -130,7 +158,15 @@ class OpenMcOutputReader:
         return P_target
 
     def output_read(self, results_dir, iteration):
+        """Lit les puissances moyennes, écarts-types et identifiants du tally OpenMC.
 
+        Args:
+            results_dir: Répertoire contenant le statepoint.
+            iteration: Indice utilisé pour sélectionner le tally de puissance.
+
+        Returns:
+            Tuple `(puissances, identifiants, écarts-types)` sous forme de tableaux.
+        """
         n = self.batches
 
         with openmc.StatePoint(os.path.join(results_dir, f"statepoint.{n}.h5"), autolink=False) as sp: 
@@ -142,6 +178,17 @@ class OpenMcOutputReader:
         return tally_power, tally_id, tally_std_dev
     
     def output_file_creation(self, tally_id, tally_power, tally_std_dev, P_target):
+        """Met à l'échelle les tallies pour que leur somme égale la puissance cible.
+
+        Args:
+            tally_id: Identifiants maillés tridimensionnels des cellules.
+            tally_power: Puissance moyenne brute de chaque cellule.
+            tally_std_dev: Écart-type brut associé à chaque cellule.
+            P_target: Puissance totale à répartir.
+
+        Returns:
+            Tuple `(ix, iy, iz, puissance, écart_type)` des colonnes à exporter.
+        """
         logger.info("Fichier de sortie CSV en écriture...")
 
         P_tot = tally_power.sum()
@@ -159,7 +206,22 @@ class OpenMcOutputReader:
 
 
     def output_plot(self, tally_id, tally_stv_dev, tally_power, P_target, nz):
+        """Agrège les tallies par plan axial et enregistre le graphique de puissance.
 
+        Args:
+            tally_id: Identifiants tridimensionnels des cellules du tally.
+            tally_stv_dev: Écarts-types bruts des puissances par cellule.
+            tally_power: Puissances moyennes brutes par cellule.
+            P_target: Puissance totale cible utilisée pour la normalisation.
+            nz: Nombre de niveaux axiaux.
+
+        Returns:
+            Tuple des indices axiaux, puissances agrégées et écarts-types agrégés.
+
+        Effet de bord:
+            Enregistre un graphique dans le répertoire du cas et renseigne les
+            listes et valeurs axiales de l'instance.
+        """
         logger.info("Création d'un graphique de la puissance maillée")
         P_tot = tally_power.sum()
         P_cells = np.round(P_target * tally_power / P_tot, 5)

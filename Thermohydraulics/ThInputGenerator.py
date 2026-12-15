@@ -14,6 +14,12 @@ CONFIG_FILENAME = "config.json"
 
 @dataclass
 class ThInputGenerator:
+    """Configure et lance la génération des entrées thermohydrauliques.
+
+    Les paramètres identifient l'itération, le cas, le scénario et le code
+    utilisé ; ``openfoam_input`` délègue la génération propre à OpenFOAM.
+    """
+
     iteration: int = 0
     casename: str = "default"
     scenario: str = "default"
@@ -23,13 +29,20 @@ class ThInputGenerator:
 
     @property
     def results_dir(self) -> Path:
+        """Répertoire des résultats de l'itération thermohydraulique."""
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "Thermohydraulics"
 
     @property
     def scenario_dir(self) -> Path:
+        """Répertoire du scénario, calculé depuis le répertoire courant."""
         return Path.cwd() / "Scenarios" / self.scenario   
 
     def main(self) -> None:
+        """Sélectionne et lance le générateur associé au code configuré.
+
+        Lève ``ValueError`` si le code thermohydraulique n'est pas pris en
+        charge ; la génération peut créer ou modifier des fichiers d'entrée.
+        """
         readers = {
             "openfoam": self._run_openfoam,
         }
@@ -46,6 +59,11 @@ class ThInputGenerator:
         read()
 
     def _run_openfoam(self) -> None:
+            """Configure le générateur OpenFOAM et lance la création des entrées.
+
+            Transmet le scénario, le cas et l'itération ; le générateur peut
+            créer ou modifier les fichiers d'entrée de la simulation.
+            """
             self.openfoam_input.scenario = self.scenario
             self.openfoam_input.casename = self.casename
             self.openfoam_input.iteration = self.iteration
