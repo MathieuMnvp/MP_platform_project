@@ -1,0 +1,12 @@
+# Dépendances Python utilisées par la plateforme et le scénario Statique.
+# OpenMC et OpenFOAM doivent aussi être installés/configurés comme logiciels
+# système ; voir README.md. La version Python OpenMC peut être installée via
+# conda-forge (recommandé) ou selon la documentation officielle OpenMC.
+numpy
+pandas
+matplotlib
+vtk
+psutil
+requests
+IPython
+Pillow

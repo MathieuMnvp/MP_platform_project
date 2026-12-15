@@ -15,7 +15,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import openmc
 
-__all__ = ["OpenMCOutputReader"]
+__all__ = ["OpenMcOutputReader"]
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,10 @@ class OpenMcOutputReader:
     @property
     def output_dir(self):
         return Path.cwd() / "Results" / self.casename / str(self.iteration) / "NE_output.csv"
+
+    @property
+    def power_nodes_dir(self):
+        return Path.cwd() / "Results" / self.casename / str(self.iteration) / "NE_nodes_power.csv"
     
     @property
     def results_dir(self):
@@ -47,6 +51,7 @@ class OpenMcOutputReader:
         output_dir = self.output_dir
         results_dir = self.results_dir
         iteration = self.iteration
+        power_nodes_dir = self.power_nodes_dir
 
         self.extract_keff(results_dir, iteration)
 
@@ -56,15 +61,21 @@ class OpenMcOutputReader:
         os.makedirs(results_dir, exist_ok=True)
 
         tally_power, tally_id, tally_stv_dev = self.output_read(results_dir, iteration)
-        self.output_plot(tally_id, tally_power, P_target, nz)
+        self.z_values, self.z_power_list, self.z_std_dev_list = self.output_plot(tally_id, tally_stv_dev, tally_power, P_target, nz)
+
+        data_power_std_dev = {"nz": self.z_values, "Power": self.z_power_list, "Std_dev": self.z_std_dev_list}
+        dff = pd.DataFrame(data_power_std_dev)
+        os.makedirs(os.path.dirname(power_nodes_dir), exist_ok=True)
+        dff.to_csv(power_nodes_dir, index=False, float_format="%.5f")
+
         ix, iy, iz, Pw, Pw_std_dev = self.output_file_creation(tally_id, tally_power, tally_stv_dev, P_target)
 
         data = {"ix": ix, "iy": iy, "iz": iz, "Power": Pw, "Power_Std_Dev": Pw_std_dev}
         
         df = pd.DataFrame(data)
         os.makedirs(os.path.dirname(output_dir), exist_ok=True)
-        df.to_csv(output_dir, index=False, float_format="%.8f")
-        logger.info(f"Écriture de {output_dir} finie.")
+        df.to_csv(output_dir, index=False, float_format="%.5f")
+        logger.info(f"Écriture de {output_dir} et {power_nodes_dir} finie.")
 
         end=time.time()
         logger.info(f"Lecture des résultats NE en {round(end-start, 0)}s")
@@ -147,25 +158,31 @@ class OpenMcOutputReader:
         return IX, IY, IZ, Pw, Pw_std_dev
 
 
-    def output_plot(self, tally_id, tally_power, P_target, nz):
+    def output_plot(self, tally_id, tally_stv_dev, tally_power, P_target, nz):
 
         logger.info("Création d'un graphique de la puissance maillée")
         P_tot = tally_power.sum()
         P_cells = np.round(P_target * tally_power / P_tot, 5)
+        std_dev_cells = np.round(P_target * tally_stv_dev / P_tot, 5)
 
         heat_power = {cid: val for cid, val in zip(tally_id, P_cells)}
+        std_dev_heat_power = {cid: val for cid, val in zip(tally_id, std_dev_cells)}
 
-        self.z_list = []
+        self.z_power_list = []
+        self.z_std_dev_list = []
         for z in range (1, nz+1):
-            xy_list = []
+            xy_list_power = []
+            xy_list_std_dev = []
             for key in heat_power.keys():
                 if str(key[-1]) == str(z):
-                    xy_list.append(heat_power[key])
-            self.z_list.append(np.mean(xy_list))
+                    xy_list_power.append(heat_power[key])
+                    xy_list_std_dev.append(std_dev_heat_power[key])
+            self.z_power_list.append(np.sum(xy_list_power))
+            self.z_std_dev_list.append(np.sum(xy_list_std_dev))
         self.z_values = np.arange(1, nz+1) 
 
         plt.clf()
-        plt.plot(self.z_values, self.z_list, marker="o", linestyle="-")
+        plt.errorbar(self.z_values, self.z_power_list, yerr=self.z_std_dev_list, fmt="o-", capsize=4, label="Puissance ± 1 écart-type")
 
         plt.xlabel("Nodes")
         plt.ylabel("Power in Watts")
@@ -173,3 +190,5 @@ class OpenMcOutputReader:
         plt.grid(True)
         plt.savefig(os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration),"Z mesh power plot"), dpi=300, bbox_inches="tight")
         logger.info("Graphique de la puissance maillée créé")
+
+        return self.z_values, self.z_power_list, self.z_std_dev_list

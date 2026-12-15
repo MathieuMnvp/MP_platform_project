@@ -4,8 +4,10 @@ from pathlib import Path
 import shutil
 import math
 import logging
+import sys
 
 import pandas as pd
+import numpy as np
 
 from Neutronics.NeInputGenerator import NeInputGenerator
 from Neutronics.NeOutputReader import NeOutputReader
@@ -72,20 +74,26 @@ class GaussSeidel:
         self._apply_config()
 
         first_iteration=self.start_iteration
-        if restart:
+        if restart and self._is_case_already_converged():
+            return
+        elif restart:
             first_iteration = self._resume()
+        else: 
+            if Path(self.results_dir).exists():
+                raise ValueError(f"Le calcul {self.casename} existe déjà. Ajoute le flag --restart pour le reprendre")
 
         logger.info(
             "Couplage Gauss-Seidel : itérations %d → %d (case=%s, scenario=%s)",
             first_iteration, self.last_iteration, self.casename, self.scenario,
         )
 
-
         for iteration in range(first_iteration, self.last_iteration + 1):
             self._run_iteration(iteration)
 
-            if self._has_converged(iteration) and iteration > first_iteration:
+            if iteration > self.start_iteration and self._has_converged(iteration):
                 logger.info("Convergence atteinte à l'itération %d", iteration)
+                with open(self.convergence_path, "a", encoding="utf-8") as fichier:
+                    fichier.write("Couplage déjà convergé!")
                 return
 
         logger.warning(
@@ -97,7 +105,6 @@ class GaussSeidel:
     # ------------------------------------------------------------------            
 
     def _run_iteration(self, iteration: int) -> None:
-        """Un pas Gauss-Seidel : thermohydraulique puis neutronique. -> pas sur, vérifier, en plus ca m'arrange pas"""
         logger.info("--- Itération %d ---", iteration)
         self.JSserv.start()
         try:
@@ -184,8 +191,12 @@ class GaussSeidel:
         CONVERGENCE_THRESHOLD = config["convergence"]["CONVERGENCE_THRESHOLD"]
         MARGIN_FACTOR = config["convergence"]["MARGIN_FACTOR"]
 
-        keff_old, keff_new = data["keff"].tail(2).to_numpy()
-        sigma_old, sigma_new = data["sigma_keff"].tail(2).to_numpy()
+        keff_old = data.loc[data["iteration"] == iteration-1, "keff"].item()
+        keff_new = data.loc[data["iteration"] == iteration, "keff"].item()
+
+        sigma_old = data.loc[data["iteration"] == iteration-1, "sigma_keff"].item()
+        sigma_new = data.loc[data["iteration"] == iteration, "sigma_keff"].item()
+
         sigma_combined = math.hypot(sigma_new, sigma_old)
         if sigma_combined == 0.0:
             logger.warning("sigma_keff nul : convergence non évaluable")
@@ -200,23 +211,22 @@ class GaussSeidel:
         return residual <= CONVERGENCE_THRESHOLD * MARGIN_FACTOR
 
     def _check_power_spatial_convergence(self, iteration:int) -> bool:
-        new_power = pd.read_csv(self.results_dir / str(iteration) / "NE_output.csv")
-        old_power = pd.read_csv(self.results_dir / str(iteration-1) / "NE_output.csv")
-        power_new = new_power["Power"].to_numpy()
-        power_std_dev_new = new_power["Power_Std_Dev"].to_numpy()
-        power_old = old_power["Power"].to_numpy()
-        power_std_dev_old = old_power["Power_Std_Dev"].to_numpy()
+        new_power = pd.read_csv(self.results_dir / str(iteration) / "NE_nodes_power.csv")
+        old_power = pd.read_csv(self.results_dir / str(iteration-1) / "NE_nodes_power.csv")
+
+        z_score_list=[]
+        for i in new_power["nz"]:
+            new_row = new_power.loc[new_power["nz"] == i]
+            old_row = old_power.loc[old_power["nz"] == i]
+            z_score = np.abs(new_row["Power"].item() - old_row["Power"].item()) / np.hypot(new_row["Std_dev"].item(), old_row["Std_dev"].item())
+            z_score_list.append(z_score)
+
+        max_z_score = max(z_score_list)
+        self._record_power_L2_norm(max_z_score)
         
-        delta_power = power_new - power_old
-        sigma_power = np.sqrt(power_std_dev_new**2 + power_std_dev_old**2)
-        z_power = (delta_power / sigma_power).flatten()
-
-        statistique_D, p_value = stats.kstest(z_power, 'norm')
-
-        logger.info("Itération %d — résidu Puissance = %.6e",
-            iteration, p_value)
-        self._record_power_L2_norm(statistique_D, p_value)
-        return bool(p_value > 0.05)
+        logger.info("Itération %d — Puissance spatiale : z score maximum de %.3f",
+                    iteration, max_z_score)
+        return max_z_score <= 2
 
     def _check_temp_spatial_convergence(self, iteration:int) -> bool:
         new_temp_df = pd.read_csv(self.results_dir / str(iteration) / "TH_output.csv")
@@ -238,14 +248,11 @@ class GaussSeidel:
         data.loc[data.index[-1], "temp_relative_L2"] = temp_relative_L2
         data.to_csv(self.convergence_path, index=False, float_format="%.6f")
 
-    def _record_power_L2_norm(self, statistique_D: float, p_value: float) -> None:
+    def _record_power_L2_norm(self, max_z_score: float) -> None:
         data = pd.read_csv(self.convergence_path)
-        if "statistique_D" not in data.columns:
-            data["statistique_D"] = pd.NA
-        data.loc[data.index[-1], "statistique_D"] = statistique_D
-        if "p_value" not in data.columns:
-            data["p_value"] = pd.NA
-        data.loc[data.index[-1], "p_value"] = p_value
+        if "max_z_score" not in data.columns:
+            data["max_z_score"] = pd.NA
+        data.loc[data.index[-1], "max_z_score"] = max_z_score
         data.to_csv(self.convergence_path, index=False, float_format="%.6f")
 
     def _record_residual(self, data: pd.DataFrame, residual: float) -> None:
@@ -284,6 +291,19 @@ class GaussSeidel:
             logger.info("Convergence atteinte à l'itération %d", latest)
             return
         return latest + 1
+
+    def _is_case_already_converged(self) -> bool:
+        convergence = pd.read_csv(self.convergence_path)
+
+        if convergence.empty:
+            return False
+
+        derniere_iteration = str(convergence["iteration"].iloc[-1]).strip()
+        if derniere_iteration == "Couplage convergé!":
+            logger.info("Couplage déjà convergé!")
+            return True
+
+        return False
 
     def _latest_completed_iteration(self) -> int | None:
         if not self.results_dir.is_dir():

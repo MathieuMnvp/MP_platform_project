@@ -44,8 +44,9 @@ class OpenFOAMInputGenerator:
 
     def _run_simulation(self) -> None:
         processors = self._load_config()["processors"]
+        n_procs = max(1, processors // 2)
         subprocess.run(["decomposePar", "-force"], cwd=self.results_dir, check=True)
-        subprocess.run(["mpirun", "--use-hwthread-cpus", "-np", str(processors)/2, "buoyantSimpleFoam", "-parallel"], cwd=self.results_dir, check=True)
+        subprocess.run(["mpirun", "--use-hwthread-cpus", "-np", str(n_procs), "buoyantSimpleFoam", "-parallel"], cwd=self.results_dir, check=True)
 
     def _reconstruct_results(self) -> None:
         subprocess.run(["reconstructPar", "-latestTime"], cwd=self.results_dir, check=True)

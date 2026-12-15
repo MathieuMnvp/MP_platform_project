@@ -39,7 +39,7 @@ class ThOutputReader:
 
     def main(self) -> None:
         readers = {
-            "openmc": self._read_openfoam,
+            "openfoam": self._read_openfoam,
         }
         try:
             read = readers[self.thermo_code]

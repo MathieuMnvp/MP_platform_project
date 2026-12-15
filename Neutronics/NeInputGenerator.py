@@ -56,7 +56,7 @@ class NeInputGenerator:
 
         self.openmc_input.batches = settings["batches"]
         self.openmc_input.inactive = settings["inactive"]
-        self.openmc_input.inactive = settings["particules"]
+        self.openmc_input.particles = settings["particles"]
         self.openmc_input.scenario = self.scenario
         self.openmc_input.casename = self.casename
         self.openmc_input.iteration = self.iteration

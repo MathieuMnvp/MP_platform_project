@@ -98,8 +98,8 @@ class OpenFOAMOutputReader:
         return ix, iy, iz, xmin, xmax, ymin, ymax, zmin, zmax
 
     def _export_openfoam_to_vtk(self, results_dir):
-        subprocess.run(["postProcess", "-func", "writeCellCentres", "-latestTime"], cwd=results_dir)
-        subprocess.run(["foamToVTK", "-latestTime"], cwd=results_dir)
+        subprocess.run(["postProcess", "-func", "writeCellCentres", "-latestTime"], cwd=results_dir, check=True)
+        subprocess.run(["foamToVTK", "-latestTime"], cwd=results_dir, check=True)
 
     def _find_latest_vtu(self, results_dir):
         time_dirs = [
@@ -120,22 +120,24 @@ class OpenFOAMOutputReader:
         return ug
 
     def _output_plot(self, NN, output_dir):
-        water_data = {}
         datas = pd.read_csv(output_dir, usecols=["ix", "iy", "iz", "T", "rho", "valid"])
 
-        for _, row in datas.iterrows():
-            x , y, z = row["ix"], row["iy"], row["iz"]
-            water_data.setdefault(x, {}).setdefault(y, {})[z] = {col: row[col] for col in datas.columns if col not in ("x", "y", "z")}
+        datas = datas.loc[datas["valid"] > 0]
 
-        z_list = []
-        z_values = np.arange(1, NN+1)
-        for z in range (1, NN+1):
-            xy_list = []
-            for y in range(1, 18):
-                for x in range(1, 18):
-                    xy_list.append(water_data[x][y][z]["T"])
-            z_list.append(np.mean(xy_list))
-            xy_list.clear()
+        temperature_by_z = datas.groupby("iz")["T"].mean().sort_index()
+
+        expected_z = pd.Index(range(1, NN + 1), name="iz")
+        temperature_by_z = temperature_by_z.reindex(expected_z)
+
+        z_values = temperature_by_z.index.to_numpy()
+        z_list = temperature_by_z.to_numpy()
+
+        if temperature_by_z.isna().any():
+            missing_z = temperature_by_z[temperature_by_z.isna()].index.tolist()
+            raise ValueError(f"Température absente pour les niveaux axiaux : {missing_z}")
+
+        z_values = temperature_by_z.index.to_numpy()
+        z_list = temperature_by_z.to_numpy()
 
         plt.clf()
         plt.plot(z_values, z_list, marker="o", linestyle="-")
@@ -145,7 +147,6 @@ class OpenFOAMOutputReader:
         plt.title("Temperature for the node")
         plt.grid(True)
         plt.savefig(os.path.join(os.getcwd(), "Results", self.casename, str(self.iteration),"Z water temperature plot"), dpi=300, bbox_inches="tight")
-        logger.info("Water temperature plot created")
     
     # Méthode Monte-Carlo 
 

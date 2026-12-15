@@ -23,7 +23,7 @@ REQUIRED_XML = ("settings.xml", "geometry.xml", "materials.xml")
 @dataclass
 class OpenMcInputGenerator:
     processors: int = 0
-    particules: int = 0
+    particles: int = 0
     iteration: int = 0
     batches: int = 0
     inactive: int = 0
@@ -85,7 +85,7 @@ class OpenMcInputGenerator:
         model.inactive = self.inactive
         model.iteration = self.iteration
         model.casename = self.casename
-        model.particules = self.particules
+        model.particles = self.particles
         model.main()
 
         missing = [f for f in REQUIRED_XML if not (self.results_dir / f).is_file()]

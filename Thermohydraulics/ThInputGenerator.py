@@ -31,7 +31,7 @@ class ThInputGenerator:
 
     def main(self) -> None:
         readers = {
-            "openmc": self._run_openfoam,
+            "openfoam": self._run_openfoam,
         }
         try:
             read = readers[self.thermo_code]
